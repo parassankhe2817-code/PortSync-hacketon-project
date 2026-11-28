@@ -1,0 +1,199 @@
+"""PortSync FastAPI application entry point."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from app.config import settings
+from app.database.connection import SessionLocal
+from app.routes import (
+    alerts,
+    assignments,
+    auth,
+    berths,
+    containers,
+    cranes,
+    dashboard,
+    dispatch,
+    docks,
+    drivers,
+    maintenance,
+    operations,
+    recommendations,
+    ships,
+    simulations,
+    twin,
+    users,
+    vehicles,
+    warehouses,
+    websocket,
+)
+from app.utils.errors import ApiError
+from app.utils.serialization import jsonable
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
+)
+logger = logging.getLogger("portsync")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    try:
+        from app.database.initialization import initialize_database
+
+        report = initialize_database(verbose=True)
+        logger.info(
+            "database ready: %s/18 tables, %s/2 views, %s/14 indexes",
+            report["tables_found"],
+            report["views_found"],
+            report["indexes_found"],
+        )
+    except Exception:  # pragma: no cover - depends on the local PostgreSQL service
+        logger.exception(
+            "database initialisation failed - start PostgreSQL on port 5432 and rerun "
+            "`python -m app.database.initialization`"
+        )
+    yield
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    description=(
+        "Backend for a digital twin of a port: ships, docks, berths, cranes, vehicles, "
+        "drivers, warehouses, containers, operations, dispatch, maintenance, alerts, "
+        "recommendations, what-if simulations and a live WebSocket stream."
+    ),
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list or ["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.exception_handler(ApiError)
+async def api_error_handler(_: Request, exc: ApiError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "success": False,
+            "error": {
+                "code": exc.code,
+                "message": exc.message,
+                "details": jsonable(exc.details),
+            },
+        },
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={
+            "success": False,
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Request validation failed.",
+                "details": jsonable(exc.errors()),
+            },
+        },
+    )
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_handler(_: Request, exc: IntegrityError) -> JSONResponse:
+    logger.warning("database constraint violation: %s", exc.orig)
+    return JSONResponse(
+        status_code=409,
+        content={
+            "success": False,
+            "error": {
+                "code": "DATABASE_CONSTRAINT",
+                "message": "The request violates a database constraint.",
+                "details": None,
+            },
+        },
+    )
+
+
+for router_module in (
+    auth,
+    users,
+    ships,
+    docks,
+    berths,
+    cranes,
+    vehicles,
+    drivers,
+    warehouses,
+    containers,
+    operations,
+    assignments,
+    dispatch,
+    maintenance,
+    alerts,
+    simulations,
+    recommendations,
+    dashboard,
+    twin,
+    websocket,
+):
+    app.include_router(router_module.router)
+
+
+@app.get("/", tags=["Health"])
+def root():
+    return {
+        "success": True,
+        "data": {
+            "name": settings.app_name,
+            "version": settings.app_version,
+            "environment": settings.environment,
+            "docs": "/docs",
+            "openapi": "/openapi.json",
+            "websocket": "/ws/portsync",
+        },
+        "message": "PortSync API is running.",
+        "meta": {},
+    }
+
+
+@app.get("/api/health", tags=["Health"])
+def health():
+    database = "unknown"
+    try:
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+        database = "up"
+    except SQLAlchemyError:
+        database = "down"
+    status_code = 200 if database == "up" else 503
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "success": database == "up",
+            "data": {
+                "status": "ok" if database == "up" else "degraded",
+                "database": database,
+                "version": settings.app_version,
+            },
+            "message": "PortSync health check.",
+            "meta": {},
+        },
+    )
