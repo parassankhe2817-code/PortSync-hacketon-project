@@ -1,0 +1,145 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-slate-100 font-sans text-slate-900 antialiased;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #cbd5e1;
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::selection {
+    @apply bg-accent-200 text-navy-900;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-slate-200 bg-white shadow-card;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Leaflet: simple CRS port map                                        */
+/* ------------------------------------------------------------------ */
+
+.leaflet-container {
+  font-family: inherit;
+  background: #0b1424;
+}
+
+.leaflet-control-attribution {
+  display: none;
+}
+
+.leaflet-control-zoom a {
+  color: #0f172a;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  box-shadow: 0 22px 48px -22px rgba(2, 6, 23, 0.75);
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.leaflet-popup-tip {
+  background: #ffffff;
+}
+
+.leaflet-tooltip {
+  border-radius: 6px;
+  border: 0;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.leaflet-tooltip-top::before {
+  border-top-color: #0f172a;
+}
+
+.leaflet-tooltip.ps-label {
+  background: rgba(15, 23, 42, 0.88);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  box-shadow: none;
+}
+
+.leaflet-tooltip.ps-label::before {
+  display: none;
+}
+
+/* Marker badges are static HTML (no backend text is injected). */
+.ps-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.ps-marker--square {
+  border-radius: 6px;
+}
+
+.ps-alert-ring {
+  animation: psPulse 1.8s ease-out infinite;
+}
+
+@keyframes psPulse {
+  0% {
+    stroke-opacity: 0.9;
+    stroke-width: 3;
+  }
+  70% {
+    stroke-opacity: 0.15;
+    stroke-width: 12;
+  }
+  100% {
+    stroke-opacity: 0;
+    stroke-width: 3;
+  }
+}

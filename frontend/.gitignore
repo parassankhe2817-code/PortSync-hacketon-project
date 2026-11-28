@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-ssr
+*.local
+.npm-cache
+.npm-global
+.env
+.env.*
+!.env.example
+npm-debug.log*
