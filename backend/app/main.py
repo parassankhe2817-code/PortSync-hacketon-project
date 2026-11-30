@@ -58,10 +58,10 @@ async def lifespan(_: FastAPI):
             report["views_found"],
             report["indexes_found"],
         )
-    except Exception:  # pragma: no cover - depends on the local PostgreSQL service
+    except Exception:  # pragma: no cover - depends on the database being reachable
         logger.exception(
-            "database initialisation failed - start PostgreSQL on port 5432 and rerun "
-            "`python -m app.database.initialization`"
+            "database initialisation failed - check DATABASE_URL / the PostgreSQL "
+            "service and rerun `python -m app.database.initialization`"
         )
     yield
 
@@ -77,9 +77,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# CORS: exact origins come from CORS_ORIGINS (comma separated); dynamic hosts
+# such as Vercel preview deployments can be matched with CORS_ORIGIN_REGEX.
+_app_origins = settings.cors_origin_list
+_app_origin_regex = settings.cors_origin_regex.strip() or None
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origin_list or ["*"],
+    allow_origins=_app_origins or ["*"],
+    allow_origin_regex=_app_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

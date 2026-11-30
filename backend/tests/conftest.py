@@ -54,17 +54,15 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["JWT_SECRET_KEY"] = "portsync-test-secret-key-at-least-32-bytes-long"
 os.environ["WS_REQUIRE_TOKEN"] = "true"
 
-import psycopg2
 import pytest
 from fastapi.testclient import TestClient
-from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 from sqlalchemy.engine import make_url
 
 from app.config import settings
 from app.database.initialization import (
     TABLE_NAMES,
     _build_seed_sql,
-    _connection_kwargs,
+    _connect,
     _read_schema,
     initialize_database,
 )
@@ -74,8 +72,7 @@ from app.main import app
 def _ensure_test_database() -> None:
     url = make_url(settings.database_url)
     target = url.database
-    conn = psycopg2.connect(**_connection_kwargs("postgres"))
-    conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
+    conn = _connect("postgres", autocommit=True)
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (target,))
@@ -109,7 +106,7 @@ def client(prepared_database):
 
 @pytest.fixture(autouse=True)
 def reset_database(seed_sql, prepared_database):
-    conn = psycopg2.connect(**_connection_kwargs())
+    conn = _connect()
     try:
         with conn.cursor() as cur:
             cur.execute(

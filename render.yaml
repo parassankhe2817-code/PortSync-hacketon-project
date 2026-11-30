@@ -1,0 +1,41 @@
+# Render Blueprint for the PortSync API (FastAPI + PostgreSQL).
+# Create the Blueprint from this repository, then fill in DATABASE_URL and
+# CORS_ORIGINS in the Render dashboard. Render supplies $PORT and re-runs the
+# idempotent schema initialiser on every start.
+services:
+  - type: web
+    name: portsync-api
+    runtime: python
+    plan: free
+    region: oregon
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: 'uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips=*'
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      # Supabase Session Pooler / direct connection string (keep it secret).
+      - key: DATABASE_URL
+        sync: false
+      # Generated once by Render; rotate it to sign out every existing session.
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      # Exact browser origins, e.g. https://portsync.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+      # Allows every Vercel preview deployment of the frontend project.
+      - key: CORS_ORIGIN_REGEX
+        value: 'https://.*\.vercel\.app'
+      - key: WS_REQUIRE_TOKEN
+        value: "true"
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      - key: DB_POOL_RECYCLE
+        value: "300"

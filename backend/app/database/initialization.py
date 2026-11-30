@@ -76,30 +76,92 @@ EXPECTED_SEED_COUNTS = {
 }
 
 
+# libpq keywords that may appear in a DATABASE_URL and are understood by
+# psycopg2. Managed providers append `sslmode` (Supabase requires SSL) and
+# provider-specific parameters are ignored rather than passed to the driver.
+ALLOWED_CONNECT_PARAMS = {
+    # Unix-domain socket connections (`?host=/path`) are valid libpq URLs.
+    "host",
+    "port",
+    "sslmode",
+    "sslrootcert",
+    "sslcert",
+    "sslkey",
+    "application_name",
+    "options",
+    "target_session_attrs",
+    "gssencmode",
+    "channel_binding",
+}
+
+
 def _connection_kwargs(database: str | None = None) -> dict:
     url = make_url(settings.database_url)
-    return {
+    kwargs: dict = {
         "host": url.host or "localhost",
         "port": url.port or 5432,
         "user": url.username or "postgres",
         "password": url.password or "",
         "dbname": database or url.database or "portsync",
-        "options": "-c timezone=UTC",
+        "connect_timeout": settings.db_connect_timeout,
     }
+    for key, value in url.query.items():
+        if key in ALLOWED_CONNECT_PARAMS:
+            kwargs[key] = value[-1] if isinstance(value, (tuple, list)) else value
+    return kwargs
+
+
+def _connect(database: str | None = None, autocommit: bool = False):
+    """Open a psycopg2 connection with the application timezone (UTC)."""
+    conn = psycopg2.connect(**_connection_kwargs(database))
+    if autocommit:
+        conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
+        with conn.cursor() as cur:
+            cur.execute("SET TIME ZONE 'UTC'")
+    else:
+        with conn.cursor() as cur:
+            cur.execute("SET TIME ZONE 'UTC'")
+        conn.commit()
+    return conn
 
 
 def ensure_database_exists(verbose: bool = True) -> bool:
     """Create the target database when it does not exist. Returns True if created."""
     url = make_url(settings.database_url)
     target = url.database or "portsync"
-    conn = psycopg2.connect(**_connection_kwargs("postgres"))
-    conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
+
+    # Managed PostgreSQL (Supabase, Render Postgres) already provides the
+    # database; connecting to it directly is both the check and the answer.
+    try:
+        probe = _connect(target)
+    except psycopg2.OperationalError:
+        pass
+    else:
+        probe.close()
+        return False
+
+    try:
+        conn = _connect("postgres", autocommit=True)
+    except psycopg2.OperationalError as exc:
+        raise RuntimeError(
+            f"cannot reach database '{target}' at {url.host or 'localhost'}:{url.port or 5432}. "
+            "Check DATABASE_URL (managed providers require SSL, e.g. ?sslmode=require) "
+            "and that the database exists."
+        ) from exc
     created = False
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (target,))
             if cur.fetchone() is None:
-                cur.execute(f'CREATE DATABASE "{target}"')
+                try:
+                    cur.execute(f'CREATE DATABASE "{target}"')
+                except psycopg2.errors.InsufficientPrivilege as exc:
+                    raise RuntimeError(
+                        f"database '{target}' does not exist and the configured role is not "
+                        "allowed to create it. Managed providers (Supabase, Render Postgres) "
+                        "create the database for you: create it in the dashboard and point "
+                        "DATABASE_URL at it."
+                    ) from exc
                 created = True
                 if verbose:
                     print(f"[init] created database '{target}'")
@@ -198,7 +260,7 @@ def initialize_database(verbose: bool = True) -> dict:
     """Create database if needed, apply DDL, seed once, and verify."""
     ensure_database_exists(verbose=verbose)
     ddl, _ = _read_schema()
-    conn = psycopg2.connect(**_connection_kwargs())
+    conn = _connect()
     try:
         with conn.cursor() as cur:
             cur.execute(ddl)
@@ -235,8 +297,9 @@ def main() -> int:
     )
     if ok:
         print("[init] database ready")
-        print(f"[init] development admin    : admin@portsync.local / {settings.dev_admin_password}")
-        print(f"[init] development manager  : manager@portsync.local / {settings.dev_manager_password}")
+        if settings.environment.lower() not in {"production", "prod"}:
+            print(f"[init] development admin    : admin@portsync.local / {settings.dev_admin_password}")
+            print(f"[init] development manager  : manager@portsync.local / {settings.dev_manager_password}")
         return 0
     print("[init] database verification failed", file=sys.stderr)
     return 1

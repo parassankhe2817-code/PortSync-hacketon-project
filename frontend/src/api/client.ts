@@ -34,11 +34,37 @@ export const tokenStorage = {
   },
 };
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+/**
+ * Backend location.
+ *
+ * Production (Vercel) sets `VITE_API_BASE_URL` to the deployed Render API
+ * origin, e.g. https://portsync-api.onrender.com - browsers cannot reach the
+ * localhost fallback. Trailing slashes are trimmed so request paths stay
+ * clean.
+ */
+function resolveApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
+  const base = configured || "http://127.0.0.1:8000";
+  return base.replace(/\/+$/, "");
+}
 
-export const WS_URL =
-  import.meta.env.VITE_WS_URL ?? "ws://127.0.0.1:8000/ws/portsync";
+/**
+ * WebSocket location. `VITE_WS_URL` overrides it; otherwise it is derived
+ * from the API origin (https -> wss), so deployments only need the API URL.
+ */
+function resolveWsUrl(apiBaseUrl: string): string {
+  const configured = import.meta.env.VITE_WS_URL?.trim();
+  if (configured) return configured;
+  const wsBase = apiBaseUrl
+    .replace(/^https:/i, "wss:")
+    .replace(/^http:/i, "ws:")
+    .replace(/\/+$/, "");
+  return `${wsBase}/ws/portsync`;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
+
+export const WS_URL = resolveWsUrl(API_BASE_URL);
 
 export class ApiError extends Error {
   readonly status: number;
