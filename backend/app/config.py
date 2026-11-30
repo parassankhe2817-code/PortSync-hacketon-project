@@ -5,8 +5,29 @@ from pathlib import Path
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+# libpq keywords that psycopg2 understands. Managed providers (Supabase,
+# Render) append their own parameters such as `pgbouncer` or `connection_limit`
+# to DATABASE_URL; psycopg2 rejects unknown keywords, so everything else is
+# stripped before the URL reaches SQLAlchemy.
+ALLOWED_DATABASE_QUERY_PARAMS = frozenset(
+    {
+        "host",
+        "port",
+        "sslmode",
+        "sslrootcert",
+        "sslcert",
+        "sslkey",
+        "application_name",
+        "options",
+        "target_session_attrs",
+        "gssencmode",
+        "channel_binding",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -51,9 +72,10 @@ class Settings(BaseSettings):
     default_page_size: int = 20
     max_page_size: int = 100
 
-    # CORS: comma-separated exact origins, plus an optional regex for dynamic
-    # hostnames such as Vercel preview deployments (https://.*\.vercel\.app).
-    cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    # CORS: comma-separated exact origins. When it is left empty a deployed
+    # (production) API accepts any browser origin and local development falls
+    # back to the Vite/Next dev servers.
+    cors_origins: str = ""
     cors_origin_regex: str = ""
 
     model_config = SettingsConfigDict(
@@ -74,10 +96,30 @@ class Settings(BaseSettings):
         """
         value = value.strip()
         if value.startswith("postgres://"):
-            return "postgresql+psycopg2://" + value[len("postgres://") :]
-        if value.startswith("postgresql://"):
-            return "postgresql+psycopg2://" + value[len("postgresql://") :]
+            value = "postgresql+psycopg2://" + value[len("postgres://") :]
+        elif value.startswith("postgresql://"):
+            value = "postgresql+psycopg2://" + value[len("postgresql://") :]
+
+        url = make_url(value)
+        provider_only = {
+            key: item
+            for key, item in url.query.items()
+            if key not in ALLOWED_DATABASE_QUERY_PARAMS
+        }
+        if provider_only:
+            url = url.set(
+                query={
+                    key: item
+                    for key, item in url.query.items()
+                    if key in ALLOWED_DATABASE_QUERY_PARAMS
+                }
+            )
+            value = url.render_as_string(hide_password=False)
         return value
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() in {"production", "prod"}
 
     @property
     def cors_origin_list(self) -> list[str]:

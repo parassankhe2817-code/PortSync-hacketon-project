@@ -87,7 +87,10 @@ export class ApiError extends Error {
 
 const client = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 45_000,
+  // Render's free plan sleeps idle services and takes a while to wake (the
+  // backend also initialises the schema before it answers), so allow more than
+  // the default for the first request after a cold start.
+  timeout: 60_000,
   headers: { Accept: "application/json" },
 });
 

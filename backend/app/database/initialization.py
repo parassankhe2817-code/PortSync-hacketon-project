@@ -9,7 +9,7 @@ import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 from sqlalchemy.engine import make_url
 
-from app.config import settings
+from app.config import ALLOWED_DATABASE_QUERY_PARAMS, settings
 from app.security.passwords import hash_password
 
 # Use the logging framework instead of print(): Render (and other hosts) treat
@@ -83,20 +83,6 @@ EXPECTED_SEED_COUNTS = {
 # libpq keywords that may appear in a DATABASE_URL and are understood by
 # psycopg2. Managed providers append `sslmode` (Supabase requires SSL) and
 # provider-specific parameters are ignored rather than passed to the driver.
-ALLOWED_CONNECT_PARAMS = {
-    # Unix-domain socket connections (`?host=/path`) are valid libpq URLs.
-    "host",
-    "port",
-    "sslmode",
-    "sslrootcert",
-    "sslcert",
-    "sslkey",
-    "application_name",
-    "options",
-    "target_session_attrs",
-    "gssencmode",
-    "channel_binding",
-}
 
 
 def _connection_kwargs(database: str | None = None) -> dict:
@@ -110,7 +96,7 @@ def _connection_kwargs(database: str | None = None) -> dict:
         "connect_timeout": settings.db_connect_timeout,
     }
     for key, value in url.query.items():
-        if key in ALLOWED_CONNECT_PARAMS:
+        if key in ALLOWED_DATABASE_QUERY_PARAMS:
             kwargs[key] = value[-1] if isinstance(value, (tuple, list)) else value
     return kwargs
 

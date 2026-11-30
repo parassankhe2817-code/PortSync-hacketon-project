@@ -1,7 +1,8 @@
 # Render Blueprint for the PortSync API (FastAPI + PostgreSQL).
-# Create the Blueprint from this repository, then fill in DATABASE_URL and
-# CORS_ORIGINS in the Render dashboard. Render supplies $PORT and re-runs the
-# idempotent schema initialiser on every start.
+# Create the Blueprint from this repository, then fill in DATABASE_URL in the
+# Render dashboard. CORS_ORIGINS is optional: when it is empty a production API
+# accepts any browser origin, so a new Vercel URL works without extra setup.
+# Render supplies $PORT and re-runs the idempotent schema initialiser on start.
 services:
   - type: web
     name: portsync-api
@@ -25,7 +26,8 @@ services:
       # Generated once by Render; rotate it to sign out every existing session.
       - key: JWT_SECRET_KEY
         generateValue: true
-      # Exact browser origins, e.g. https://portsync.vercel.app
+      # Optional: exact browser origins, e.g. https://portsync.vercel.app
+      # (leave empty to accept any origin in production).
       - key: CORS_ORIGINS
         sync: false
       # Allows every Vercel preview deployment of the frontend project.

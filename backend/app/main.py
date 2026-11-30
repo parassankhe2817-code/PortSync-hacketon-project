@@ -80,12 +80,24 @@ app = FastAPI(
 # CORS: exact origins come from CORS_ORIGINS (comma separated); dynamic hosts
 # such as Vercel preview deployments can be matched with CORS_ORIGIN_REGEX.
 _app_origins = settings.cors_origin_list
+if not _app_origins:
+    # No CORS_ORIGINS configured: keep local development working, and on a
+    # deployed API accept the browser origin of any frontend (Vercel, a custom
+    # domain, ...) instead of silently blocking every request.
+    _app_origins = (
+        ["*"]
+        if settings.is_production
+        else ["http://localhost:5173", "http://localhost:3000"]
+    )
 _app_origin_regex = settings.cors_origin_regex.strip() or None
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_app_origins or ["*"],
+    allow_origins=_app_origins,
     allow_origin_regex=_app_origin_regex,
-    allow_credentials=True,
+    # Authentication uses bearer tokens in localStorage, never cookies, so
+    # credentialed CORS is not needed. Leaving it off is also what lets the
+    # `*` fallback above work for every frontend origin.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
