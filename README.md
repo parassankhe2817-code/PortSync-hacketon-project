@@ -1,12 +1,16 @@
 # PortSync - Digital Twin of a Port
 
-A FastAPI backend that models a container port as a live digital twin: ships,
-docks, berths, cranes, vehicles, drivers, warehouses, containers, operations,
-dispatch, maintenance and alerts, with optimization-based recommendations,
-what-if simulations and a WebSocket event stream.
+PortSync models a container port as a live digital twin: ships, docks, berths,
+cranes, vehicles, drivers, warehouses, containers, operations, dispatch,
+maintenance and alerts, with optimization-based recommendations, what-if
+simulations and a WebSocket event stream.
 
-This repository contains **the backend only**. No frontend was built, as
-requested.
+The repository contains two parts:
+
+- **`backend/`** - FastAPI + PostgreSQL API: OR-Tools recommendation engine,
+  JWT authentication, WebSocket stream and an automated pytest suite.
+- **`frontend/`** - React + TypeScript + Vite single-page app: dashboard,
+  live digital-twin map and a management screen for every resource.
 
 ---
 
@@ -32,6 +36,7 @@ The PostgreSQL DDL and seed data are kept in
 | Operating system | Windows (win32) |
 | Python | 3.12.9 at `D:\Python\Python312` |
 | Virtual environment | `backend\.venv` (on drive D:) |
+| Node.js / npm | 26.13.1 / 11.20.0 (frontend dev server and build) |
 | PostgreSQL | 18.6 at `D:\PostgreSQL\18`, cluster `D:\PostgreSQL\data`, port 5432 |
 | Database | `portsync` (tests use `portsync_test`) |
 | OR-Tools | 9.15.6755 (CP-SAT) |
@@ -61,6 +66,9 @@ The PostgreSQL DDL and seed data are kept in
   ships, delayed containers and equipment failures.
 - **JWT authentication** with three roles: `ADMIN`, `PORT_MANAGER`, `OPERATOR`.
 - **WebSocket stream** at `/ws/portsync` broadcasting domain events.
+- **React single-page frontend**: dashboard, live Leaflet port map, digital
+  twin view and a CRUD screen for every resource, with JWT session handling
+  and live WebSocket updates.
 - **Automated tests** against an isolated PostgreSQL test database.
 
 ---
@@ -85,11 +93,22 @@ PortSync/
     tests/               pytest suite with isolated test database
     requirements.txt
     .env.example
+  frontend/
+    src/
+      api/               typed API clients (one per resource)
+      components/        layout, UI primitives, charts, Leaflet map
+      hooks/             auth, fetch, WebSocket, permissions
+      pages/             dashboard, digital twin and resource screens
+      store/             Zustand stores (auth, live twin, alerts, UI)
+      types/             shared API types
+    package.json
+    vite.config.ts
+    .env.example
   database/
     schema.sql           original PostgreSQL schema (verbatim)
   simulation/
     port_simulator.py    end-to-end HTTP simulator against a running API
-  setup.ps1              one-shot Windows setup script
+  setup.ps1              one-shot Windows setup script (backend + frontend)
   README.md
 ```
 
@@ -149,12 +168,17 @@ The script:
 3. Creates `backend\.env` from `.env.example` if missing.
 4. Starts PostgreSQL if needed.
 5. Runs the schema initialiser and prints the verification report.
-6. Starts uvicorn on `http://127.0.0.1:8000`.
+6. Installs the frontend dependencies with `npm install`.
+7. Starts uvicorn on `http://127.0.0.1:8000` and Vite on
+   `http://127.0.0.1:5173` (Ctrl+C stops both).
 
-Useful switches: `-SkipInstall` (reuse the venv), `-NoStart` (set up only),
-`-Python <path>`, `-PgBin <path>`, `-PgData <path>`.
+Useful switches: `-SkipInstall` (reuse the venv and `node_modules`),
+`-SkipFrontend` (backend only), `-NoStart` (set up only), `-Python <path>`,
+`-PgBin <path>`, `-PgData <path>`.
 
 ### 3. Manual setup
+
+Backend:
 
 ```powershell
 cd "D:\hacketon project\PortSync\backend"
@@ -166,6 +190,18 @@ $env:PYTHONPATH = (Get-Location).Path
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
+Frontend (second terminal):
+
+```powershell
+cd "D:\hacketon project\PortSync\frontend"
+npm.cmd install
+Copy-Item .env.example .env   # optional; defaults point at 127.0.0.1:8000
+npm.cmd run dev               # http://127.0.0.1:5173
+```
+
+> If PowerShell blocks `npm.ps1`, call `npm.cmd` (as shown) or run
+> `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
+
 Expected initialiser output:
 
 ```
@@ -173,8 +209,9 @@ Expected initialiser output:
 [init] database ready
 ```
 
-### 4. Open the API
+### 4. Open the app
 
+- Web UI: <http://127.0.0.1:5173>
 - Swagger UI: <http://127.0.0.1:8000/docs>
 - OpenAPI JSON: <http://127.0.0.1:8000/openapi.json>
 - Health: <http://127.0.0.1:8000/api/health>
@@ -344,7 +381,17 @@ $env:PYTHONPATH = (Get-Location).Path
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-**Result on this machine: `31 passed`** (43 seconds).
+**Result on this machine: `31 passed`** (about 45 seconds).
+
+The frontend has no unit-test suite; type checking and linting are the
+gates:
+
+```powershell
+cd "D:\hacketon project\PortSync\frontend"
+node .\node_modules\typescript\bin\tsc --noEmit
+node .\node_modules\eslint\bin\eslint.js . --ext ts,tsx --report-unused-disable-directives --max-warnings 0
+npm.cmd run build
+```
 
 Coverage includes:
 
@@ -397,7 +444,8 @@ validation is time-independent.
    avoid timezone drift.
 5. **Road-only dispatch** - dispatch models trucks; there is no sea/rail leg.
    Route coordinates are not available, so responses omit geometry.
-6. **No frontend** - intentionally out of scope.
+6. **Frontend is a separate Vite app** - it talks to the API over HTTP and
+   WebSocket only, so it can be served independently of FastAPI.
 7. **Seed inconsistencies are preserved** - the supplied seed has driver 1 with
    an active assignment but `duty_status=AVAILABLE`, and shifts in UTC. Tests
    and the simulator normalise shifts when needed rather than rewriting seed

@@ -10,7 +10,8 @@ import {
   Warehouse as WarehouseIcon,
   Anchor,
 } from "lucide-react";
-import PortMap, { mapLayerCounts, type MapHighlight } from "@/components/map/PortMap";
+import { mapLayerCounts } from "@/components/map/PortMap";
+import { PortScene, type MapHighlight } from "@/components/map/PortScene";
 import {
   Button,
   Card,
@@ -91,8 +92,8 @@ export default function DigitalTwinPage() {
     <div className="space-y-4">
       <PageHeader
         eyebrow="Digital twin"
-        title="Live port map"
-        description="Illustrative port layout — positions are not GPS data. The backend stores location text only, so this canvas is a schematic driven by live API state."
+        title="2D digital twin"
+        description="A live schematic of the port — docks, ships, cranes, container yard, warehouses and dispatch. Positions are illustrative, not GPS data; every state comes from the API and the WebSocket stream."
         actions={
           <>
             <span
@@ -135,10 +136,10 @@ export default function DigitalTwinPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
             <div>
               <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                <MapIcon className="h-4 w-4 text-accent-700" /> Port of PortSync
+                <MapIcon className="h-4 w-4 text-accent-700" /> Port overview · 2D digital twin
               </p>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Illustrative port layout · positions are not GPS data
+                Interactive schematic · click a dock, ship, crane, truck or warehouse
               </p>
             </div>
             <p className="text-[11px] text-slate-500">
@@ -153,7 +154,7 @@ export default function DigitalTwinPage() {
             </p>
           </div>
           <div className="h-[520px] sm:h-[620px]">
-            <PortMap twin={twin} highlight={selection} />
+            <PortScene twin={twin} highlight={selection} onSelect={select} />
           </div>
         </Card>
 

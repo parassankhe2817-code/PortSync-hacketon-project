@@ -14,9 +14,10 @@ class Settings(BaseSettings):
     environment: str = "development"
     debug: bool = False
 
-    # PostgreSQL (installed locally on drive D:)
+    # PostgreSQL. Always supply the real value through DATABASE_URL
+    # (backend/.env) - never commit credentials to source control.
     database_url: str = (
-        "postgresql+psycopg2://postgres:Parassankhe%402817@localhost:5432/portsync"
+        "postgresql+psycopg2://postgres:CHANGE_ME@localhost:5432/portsync"
     )
 
     # Security

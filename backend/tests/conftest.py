@@ -4,12 +4,54 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
-TEST_DATABASE_URL = (
-    "postgresql+psycopg2://postgres:Parassankhe%402817@localhost:5432/portsync_test"
-)
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+
+def _read_dotenv(path: Path) -> dict[str, str]:
+    """Minimal KEY=VALUE reader so tests work before app.config is imported."""
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def _test_database_url() -> str:
+    """Resolve the test database without hard-coding any credentials.
+
+    Order of precedence:
+    1. `TEST_DATABASE_URL` (explicit override).
+    2. `DATABASE_URL` from the environment or `backend/.env`, with the
+       database name swapped for `portsync_test`.
+    3. A local placeholder, which only works if PostgreSQL accepts it.
+    """
+    explicit = os.getenv("TEST_DATABASE_URL")
+    if explicit:
+        return explicit
+
+    dotenv = _read_dotenv(BACKEND_DIR / ".env")
+    base = os.getenv("DATABASE_URL") or dotenv.get("DATABASE_URL")
+    if base:
+        parts = urlsplit(base)
+        if not parts.path.strip("/"):
+            raise RuntimeError(
+                "DATABASE_URL must include a database name, e.g. /portsync."
+            )
+        return urlunsplit(parts._replace(path="/portsync_test"))
+
+    return "postgresql+psycopg2://postgres:postgres@localhost:5432/portsync_test"
+
+
+TEST_DATABASE_URL = _test_database_url()
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
-os.environ["JWT_SECRET_KEY"] = "portsync-test-secret"
+os.environ["JWT_SECRET_KEY"] = "portsync-test-secret-key-at-least-32-bytes-long"
 os.environ["WS_REQUIRE_TOKEN"] = "true"
 
 import psycopg2

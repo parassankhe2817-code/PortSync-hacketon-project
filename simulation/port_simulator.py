@@ -159,7 +159,7 @@ def recommend_and_approve(api: Api, ship: dict) -> None:
     step(
         f"dock step: availability={dock.get('availability')} "
         f"recommended={recommended.get('dock_name')} (id={recommended.get('dock_id')}) "
-        f"score={recommended.get('score')}"
+        f"score={dock.get('allocation_score')}"
     )
 
     plan = api.get(f"/api/recommendations/workflow/{ship['ship_id']}")

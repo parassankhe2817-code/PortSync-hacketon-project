@@ -1,13 +1,14 @@
 <#
 .SYNOPSIS
-    One-shot local setup for the PortSync backend (Windows / PowerShell).
+    One-shot local setup for PortSync (Windows / PowerShell).
 
 .DESCRIPTION
     1. Locates Python 3.12 (OR-Tools has no wheels for Python 3.15).
     2. Creates backend\.venv and installs requirements.txt.
     3. Ensures the local PostgreSQL 18 cluster on drive D: is running.
     4. Creates/verifies the portsync database (18 tables, 2 views, 14 indexes).
-    5. Optionally starts the API on http://127.0.0.1:8000.
+    5. Installs the frontend dependencies (skip with -SkipFrontend).
+    6. Starts the API on http://127.0.0.1:8000 and the UI on http://127.0.0.1:5173.
 
 .PARAMETER Python
     Path to a Python 3.12 executable. Defaults to D:\Python\Python312\python.exe.
@@ -19,13 +20,19 @@
     PostgreSQL data directory. Defaults to D:\PostgreSQL\data.
 
 .PARAMETER SkipInstall
-    Reuse the existing virtual environment without reinstalling packages.
+    Reuse the existing Python venv and frontend node_modules without reinstalling.
+
+.PARAMETER SkipFrontend
+    Backend only: do not install or start the React frontend.
 
 .PARAMETER NoStart
-    Set up everything but do not start uvicorn.
+    Set up everything but do not start uvicorn or Vite.
 
 .EXAMPLE
     .\setup.ps1
+
+.EXAMPLE
+    .\setup.ps1 -NoStart
 #>
 [CmdletBinding()]
 param(
@@ -33,6 +40,7 @@ param(
     [string]$PgBin = "D:\PostgreSQL\18\bin",
     [string]$PgData = "D:\PostgreSQL\data",
     [switch]$SkipInstall,
+    [switch]$SkipFrontend,
     [switch]$NoStart
 )
 
@@ -128,25 +136,78 @@ try {
 }
 
 # ---------------------------------------------------------------------------
-# 6. Run
+# 6. Frontend dependencies
+# ---------------------------------------------------------------------------
+$Frontend = Join-Path $PSScriptRoot "frontend"
+$Npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
+$RunFrontend = (-not $SkipFrontend) -and (Test-Path (Join-Path $Frontend "package.json"))
+
+if ($SkipFrontend) {
+    Write-Step "Skipping frontend (-SkipFrontend)"
+} elseif (-not $RunFrontend) {
+    Write-Step "Frontend not found"
+    Write-Host "No frontend\package.json found; only the API will be started."
+} elseif (-not $Npm) {
+    Write-Warning "npm.cmd was not found on PATH. Install Node.js 18+ and rerun, or pass -SkipFrontend."
+    $RunFrontend = $false
+} else {
+    Write-Step "Preparing frontend dependencies"
+    if ((-not $SkipInstall) -or (-not (Test-Path (Join-Path $Frontend "node_modules")))) {
+        Push-Location $Frontend
+        try {
+            & $Npm.Source install
+            if ($LASTEXITCODE -ne 0) { throw "Frontend dependency installation failed." }
+        } finally {
+            Pop-Location
+        }
+    } else {
+        Write-Host "Skipping frontend dependency installation (-SkipInstall)."
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 7. Run
 # ---------------------------------------------------------------------------
 if ($NoStart) {
     Write-Step "Setup complete"
     Write-Host "Start the API with:"
     Write-Host "  cd `"$Backend`""
     Write-Host "  .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
+    if ($RunFrontend) {
+        Write-Host ""
+        Write-Host "Start the UI in a second terminal with:"
+        Write-Host "  cd `"$Frontend`""
+        Write-Host "  npm.cmd run dev"
+    }
     exit 0
 }
 
 Write-Step "Starting PortSync API on http://127.0.0.1:8000"
-Write-Host "Docs:      http://127.0.0.1:8000/docs"
+Write-Host "API docs:  http://127.0.0.1:8000/docs"
 Write-Host "OpenAPI:   http://127.0.0.1:8000/openapi.json"
 Write-Host "WebSocket: ws://127.0.0.1:8000/ws/portsync?token=<JWT>"
-Write-Host "Press Ctrl+C to stop."
-Push-Location $Backend
+
+$env:PYTHONPATH = $Backend
+$apiProcess = Start-Process -FilePath $VenvPython `
+    -ArgumentList @("-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000") `
+    -WorkingDirectory $Backend -PassThru -NoNewWindow
+
 try {
-    $env:PYTHONPATH = $Backend
-    & $VenvPython -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+    if ($RunFrontend) {
+        Write-Step "Starting PortSync UI on http://127.0.0.1:5173"
+        Write-Host "Press Ctrl+C to stop the UI (the API is stopped as well)."
+        Push-Location $Frontend
+        try {
+            & $Npm.Source run dev
+        } finally {
+            Pop-Location
+        }
+    } else {
+        Write-Host "Press Ctrl+C to stop."
+        Wait-Process -Id $apiProcess.Id
+    }
 } finally {
-    Pop-Location
+    if ($apiProcess -and -not $apiProcess.HasExited) {
+        Stop-Process -Id $apiProcess.Id -Force -ErrorAction SilentlyContinue
+    }
 }

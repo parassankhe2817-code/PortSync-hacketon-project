@@ -27,15 +27,17 @@ export function useFetch<T>(
     error: null,
   });
   const [reloadToken, setReloadToken] = useState(0);
-  const activeRef = useRef(true);
 
   useEffect(() => {
-    activeRef.current = true;
+    // Each effect run owns exactly one request. Cleanup (key change or
+    // unmount) cancels it, so a slow stale response can never overwrite the
+    // result of a newer request.
+    let active = true;
     setState((prev) => ({ ...prev, loading: true, error: null }));
     fetcherRef
       .current()
       .then((result) => {
-        if (!activeRef.current) return;
+        if (!active) return;
         setState({
           data: result.data,
           meta: result.meta,
@@ -44,7 +46,7 @@ export function useFetch<T>(
         });
       })
       .catch((error: unknown) => {
-        if (!activeRef.current) return;
+        if (!active) return;
         setState((prev) => ({
           ...prev,
           loading: false,
@@ -52,7 +54,7 @@ export function useFetch<T>(
         }));
       });
     return () => {
-      activeRef.current = false;
+      active = false;
     };
   }, [key, reloadToken]);
 
