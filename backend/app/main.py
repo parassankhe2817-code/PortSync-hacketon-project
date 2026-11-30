@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -162,8 +162,12 @@ for router_module in (
     app.include_router(router_module.router)
 
 
-@app.get("/", tags=["Health"])
-def root():
+# Render's port scan and health check probe with HEAD as well as GET, so both
+# routes must answer HEAD (FastAPI only registers the methods listed here).
+@app.api_route("/", methods=["GET", "HEAD"], tags=["Health"])
+def root(request: Request):
+    if request.method == "HEAD":
+        return Response(status_code=200, media_type="application/json")
     return {
         "success": True,
         "data": {
@@ -179,8 +183,8 @@ def root():
     }
 
 
-@app.get("/api/health", tags=["Health"])
-def health():
+@app.api_route("/api/health", methods=["GET", "HEAD"], tags=["Health"])
+def health(request: Request):
     database = "unknown"
     try:
         with SessionLocal() as db:
@@ -189,6 +193,8 @@ def health():
     except SQLAlchemyError:
         database = "down"
     status_code = 200 if database == "up" else 503
+    if request.method == "HEAD":
+        return Response(status_code=status_code, media_type="application/json")
     return JSONResponse(
         status_code=status_code,
         content={

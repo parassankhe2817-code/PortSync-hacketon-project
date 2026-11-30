@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import sys
+import logging
 from pathlib import Path
 
 import psycopg2
@@ -11,6 +11,10 @@ from sqlalchemy.engine import make_url
 
 from app.config import settings
 from app.security.passwords import hash_password
+
+# Use the logging framework instead of print(): Render (and other hosts) treat
+# raw stdout/stderr writes as an error-level log line in the deploy log.
+logger = logging.getLogger("portsync.init")
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
@@ -164,7 +168,7 @@ def ensure_database_exists(verbose: bool = True) -> bool:
                     ) from exc
                 created = True
                 if verbose:
-                    print(f"[init] created database '{target}'")
+                    logger.info("[init] created database '%s'", target)
     finally:
         conn.close()
     return created
@@ -203,7 +207,7 @@ def seed_if_empty(conn, verbose: bool = True) -> bool:
     counts = _table_counts(conn)
     if any(counts.values()):
         if verbose:
-            print("[init] existing data found - seeding skipped (database preserved)")
+            logger.info("[init] existing data found - seeding skipped (database preserved)")
         return False
 
     _, seed_sql = _read_schema()
@@ -211,7 +215,7 @@ def seed_if_empty(conn, verbose: bool = True) -> bool:
         cur.execute(_build_seed_sql(seed_sql))
     conn.commit()
     if verbose:
-        print("[init] sample data inserted")
+        logger.info("[init] sample data inserted")
     return True
 
 
@@ -269,26 +273,30 @@ def initialize_database(verbose: bool = True) -> dict:
         report = verify_schema(conn)
         report["seeded"] = seeded
         if verbose:
-            print(
-                "[init] verified: "
-                f"{report['tables_found']}/18 tables, "
-                f"{report['views_found']}/2 views, "
-                f"{report['indexes_found']}/14 indexes"
+            logger.info(
+                "[init] verified: %s/18 tables, %s/2 views, %s/14 indexes",
+                report["tables_found"],
+                report["views_found"],
+                report["indexes_found"],
             )
             if report["missing_tables"] or report["missing_views"] or report["missing_indexes"]:
-                print(
-                    "[init] MISSING ->",
+                logger.warning(
+                    "[init] MISSING -> tables=%s views=%s indexes=%s",
                     report["missing_tables"],
                     report["missing_views"],
                     report["missing_indexes"],
                 )
-            print("[init] row counts:", report["counts"])
+            logger.info("[init] row counts: %s", report["counts"])
         return report
     finally:
         conn.close()
 
 
 def main() -> int:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
+    )
     report = initialize_database(verbose=True)
     ok = (
         not report["missing_tables"]
@@ -296,12 +304,18 @@ def main() -> int:
         and not report["missing_indexes"]
     )
     if ok:
-        print("[init] database ready")
+        logger.info("[init] database ready")
         if settings.environment.lower() not in {"production", "prod"}:
-            print(f"[init] development admin    : admin@portsync.local / {settings.dev_admin_password}")
-            print(f"[init] development manager  : manager@portsync.local / {settings.dev_manager_password}")
+            logger.info(
+                "[init] development admin    : admin@portsync.local / %s",
+                settings.dev_admin_password,
+            )
+            logger.info(
+                "[init] development manager  : manager@portsync.local / %s",
+                settings.dev_manager_password,
+            )
         return 0
-    print("[init] database verification failed", file=sys.stderr)
+    logger.error("[init] database verification failed")
     return 1
 
 
